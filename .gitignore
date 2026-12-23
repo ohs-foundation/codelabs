@@ -1,0 +1,29 @@
+# Gradle and Kotlin
+.gradle/
+build/
+.kotlin/
+local.properties
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# Kotlin/JS
+node_modules/
+
+# Xcode
+**/xcuserdata/
+
+# macOS
+.DS_Store
+
+# Lab state that lab-init.sh creates for one machine
+lab/*/.env
+lab/*/certs/
+lab/*/letsencrypt/
+lab/*/nginx/html/qr/
+
+# heropa/manual-to-html.py output
+heropa/html/
+.step-backups/

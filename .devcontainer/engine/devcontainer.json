@@ -1,0 +1,33 @@
+// Opens the Kotlin FHIR Engine codelab's browser lab in GitHub Codespaces.
+//
+// The codespace runs the same lab as Heropa and lab/engine/lab-init.sh --local:
+// the workspace image, nginx and the rest start with Docker inside the
+// codespace, and the lab's start page opens in a new browser tab.
+{
+  "name": "Kotlin FHIR Engine codelab",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  // A Wasm build of the codelab needs about 6 GB of memory.
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "16gb"
+  },
+  "postStartCommand": "cd lab/engine && ./lab-init.sh --codespaces",
+  "forwardPorts": [80],
+  "portsAttributes": {
+    "80": {
+      "label": "Codelab lab",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "otherPortsAttributes": {
+    "onAutoForward": "silent"
+  },
+  "customizations": {
+    "codespaces": {
+      "openFiles": ["engine/README.md"]
+    }
+  }
+}

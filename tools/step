@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+#
+# Puts a codelab's code in the state it has at the end of a step.
+#
+#   step N        the files in solutions/step-N replace the starter ones
+#   step reset    the starter code again
+#
+# Run it from a codelab folder, such as data-capture/ or engine/, or set
+# CODELAB_DIR. The files it replaces are copied to .step-backups/ first.
+
+set -euo pipefail
+
+dir="${CODELAB_DIR:-$PWD}"
+solutions="$dir/solutions"
+
+if [[ ! -d "$solutions" ]]; then
+    echo "No solutions/ folder in $dir. Run this from a codelab folder." >&2
+    exit 1
+fi
+
+steps=$(cd "$solutions" && ls -d step-* | sed 's/step-//' | sort -n | tr '\n' ' ')
+
+usage() {
+    echo "Use one of these: $(sed -E 's/([0-9]+)/step \1 /g' <<<"$steps")step reset" >&2
+    exit 1
+}
+
+# Every file that any step changes, relative to the codelab folder.
+files=()
+while IFS= read -r f; do files+=("$f"); done \
+    < <(cd "$solutions" && find step-* -type f | cut -d/ -f2- | sort -u)
+
+backup() {
+    local to="$dir/.step-backups/$(date '+%Y%m%d-%H%M%S')-$$"
+    for f in "${files[@]}"; do
+        if [[ -f "$dir/$f" ]]; then
+            mkdir -p "$to/$(dirname "$f")"
+            cp "$dir/$f" "$to/$f"
+        fi
+    done
+    echo "Your previous files are saved in ${to#"$dir"/}"
+}
+
+reset_files() {
+    for f in "${files[@]}"; do
+        if git -C "$dir" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+            git -C "$dir" checkout -q -- "$f"
+        else
+            rm -f "$dir/$f"
+        fi
+    done
+}
+
+case "${1:-}" in
+    reset)
+        backup
+        reset_files
+        echo "The code is back to the starter."
+        ;;
+    ''|*[!0-9]*)
+        usage
+        ;;
+    *)
+        [[ -d "$solutions/step-$1" ]] || usage
+        backup
+        reset_files
+        cp -R "$solutions/step-$1/." "$dir/"
+        echo "The code is now at the end of step $1."
+        ;;
+esac

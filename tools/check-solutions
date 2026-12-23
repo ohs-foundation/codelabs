@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#
+# Compiles a codelab's starter code and the code at the end of every step.
+#
+#   tools/check-solutions data-capture
+#   tools/check-solutions engine
+#
+# It needs a clean working tree in that codelab, and leaves it clean.
+
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+codelab="${1:?Name a codelab folder, such as data-capture or engine}"
+dir="$root/$codelab"
+tasks=(:shared:compileKotlinWasmJs :shared:compileAndroidMain)
+
+if [[ -n "$(git -C "$dir" status --porcelain -- .)" ]]; then
+    echo "$codelab has uncommitted changes. Commit or stash them first." >&2
+    exit 1
+fi
+
+cleanup() {
+    git -C "$dir" checkout -q -- .
+    rm -rf "$dir/.step-backups"
+}
+trap cleanup EXIT
+
+build() {
+    echo "::group::$codelab $1"
+    (cd "$dir" && ./gradlew --console=plain -q "${tasks[@]}")
+    echo "::endgroup::"
+}
+
+build starter
+for step in $(cd "$dir/solutions" && ls -d step-* | sed 's/step-//' | sort -n); do
+    (cd "$dir" && "$root/tools/step" "$step" >/dev/null)
+    build "step $step"
+done
+echo "$codelab: the starter and every step compile."

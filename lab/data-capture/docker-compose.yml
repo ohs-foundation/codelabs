@@ -1,0 +1,78 @@
+# The codelab lab. The workspace holds the code, the build and the editor.
+# nginx is the only thing published, and it gives each part a path.
+#
+#   /          a start page with links to the two below
+#   /ide/      the editor
+#   /preview/  the web app the learner is building, with a toolbar
+#
+# Start it with ./lab-init.sh, which writes .env and the certificate first.
+
+name: sdc-codelab
+
+services:
+  workspace:
+    # CI publishes this image from main. Without it, docker compose builds it
+    # from this repository, which takes several minutes.
+    image: ghcr.io/ohs-foundation/codelabs-data-capture-workspace:latest
+    pull_policy: missing
+    build:
+      context: ../..
+      dockerfile: lab/data-capture/workspace/Dockerfile
+    container_name: sdc-workspace
+    init: true
+    restart: unless-stopped
+    environment:
+      PASSWORD: ${IDE_PASSWORD:?Run ./lab-init.sh, which creates the password}
+      # password or none. With none the editor asks for nothing, and the
+      # password above is kept only so the switch can be turned back.
+      IDE_AUTH: ${IDE_AUTH:-password}
+      # The address the learner's browser uses, which the editor needs
+      # for the Build log, the Output and the Open app preview button.
+      LAB_URL: ${LAB_URL:?Run ./lab-init.sh, which works out the lab address}
+      # full when the browser trusts the lab's certificate. reduced when the
+      # certificate is self-signed, where the editor leaves out the panes
+      # that browsers block and opens browser pages in their place.
+      LAB_MODE: ${LAB_MODE:-full}
+    volumes:
+      # Docker fills this volume from the image the first time it is used, so
+      # the checkout and the warm Gradle cache arrive with it. Learner edits
+      # then survive a restart of the container.
+      - home:/home/learner
+      # The learner manual, which the editor shows beside the code. It is the
+      # codelab's README, mounted so an edit needs a restart of this container
+      # and no rebuild. The pictures it shows sit next to it.
+      - ../../data-capture/README.md:/opt/codelab/guide/course-manual.md:ro
+      - ../../data-capture/images:/opt/codelab/guide/images:ro
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: sdc-nginx
+    restart: unless-stopped
+    depends_on:
+      - workspace
+    environment:
+      LAB_URL: ${LAB_URL:?Run ./lab-init.sh, which works out the lab address}
+    ports:
+      # lab-init.sh works out LAB_BIND_EFFECTIVE on every run: 127.0.0.1 when
+      # the editor has no password, so the lab is reachable from this machine
+      # only. Without it nothing is published beyond this machine.
+      - "${LAB_BIND_EFFECTIVE:-127.0.0.1}:${LAB_HTTP_PORT:-80}:80"
+      - "${LAB_BIND_EFFECTIVE:-127.0.0.1}:${LAB_HTTPS_PORT:-443}:443"
+    volumes:
+      # lab-init.sh picks the HTTPS front, or the plain HTTP one for a local
+      # test with LAB_CERT=none.
+      - ./nginx/${LAB_NGINX_CONF:-lab-https}.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/lab-routes.conf:/etc/nginx/lab-routes.conf:ro
+      - ./nginx/html:/srv/www:ro
+      - ./certs:/etc/nginx/certs:ro
+      # Read only, and never used to fill the volume. nginx serves the build
+      # output straight from the learner's checkout.
+      - type: volume
+        source: home
+        target: /srv/home
+        read_only: true
+        volume:
+          nocopy: true
+
+volumes:
+  home:

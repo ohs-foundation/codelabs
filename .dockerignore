@@ -1,0 +1,14 @@
+# The lab images are built from the root of this repository. Only the codelab
+# sources, tools/ and lab/ are needed, without anything a local build made.
+.git
+**/build
+**/.gradle
+**/.kotlin
+**/.idea
+**/node_modules
+**/local.properties
+**/.step-backups
+**/xcuserdata
+lab/*/.env
+lab/*/certs
+lab/*/letsencrypt

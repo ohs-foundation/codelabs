@@ -1,0 +1,116 @@
+name: Lab images
+
+# Builds the browser lab's workspace image for each codelab. On main it also
+# publishes it to GHCR for amd64 and arm64, so Codespaces, Docker on a laptop
+# and Heropa pull it instead of building it.
+
+on:
+  pull_request:
+    paths:
+      - data-capture/**
+      - engine/**
+      - lab/**
+      - tools/step
+      - .dockerignore
+      - .github/workflows/lab-images.yml
+  push:
+    branches: [main]
+    paths:
+      - data-capture/**
+      - engine/**
+      - lab/**
+      - tools/step
+      - .dockerignore
+      - .github/workflows/lab-images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
+  # Images are published from main only, never from a pull request or another branch.
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  build:
+    name: ${{ matrix.codelab }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        codelab: [data-capture, engine]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+        # A pull request builds amd64 only, to check the image still builds.
+        exclude:
+          - arch: ${{ github.event_name == 'pull_request' && 'arm64' || 'none' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: lab/${{ matrix.codelab }}/workspace/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          cache-from: type=gha,scope=${{ matrix.codelab }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.codelab }}-${{ matrix.arch }}
+          outputs: ${{ env.PUBLISH == 'true' && format('type=image,name={0}/codelabs-{1}-workspace,push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, matrix.codelab) || 'type=cacheonly' }}
+      - if: env.PUBLISH == 'true'
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.codelab }}-${{ matrix.arch }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  publish:
+    name: publish ${{ matrix.codelab }}
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        codelab: [data-capture, engine]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digest-${{ matrix.codelab }}-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the image for both architectures
+        working-directory: /tmp/digests
+        env:
+          IMAGE: ${{ env.REGISTRY }}/codelabs-${{ matrix.codelab }}-workspace
+        run: |
+          docker buildx imagetools create \
+            -t "$IMAGE:latest" -t "$IMAGE:${GITHUB_SHA::12}" \
+            $(printf "$IMAGE@sha256:%s " *)
